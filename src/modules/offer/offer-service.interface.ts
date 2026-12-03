@@ -9,6 +9,6 @@ export interface OfferService {
   findPremium(city: City, userId?: string): Promise<OfferSummary[]>;
   findFavorites(userId: string): Promise<OfferSummary[]>;
   create(dto: CreateOfferDto): Promise<OfferView>;
-  updateById(id: string, dto: UpdateOfferDto, authorId: string): Promise<OfferView | null>;
-  deleteById(id: string, authorId: string): Promise<boolean>;
+  updateById(id: string, dto: UpdateOfferDto, authorId?: string, viewerId?: string): Promise<OfferView | null>;
+  deleteById(id: string, authorId?: string): Promise<boolean>;
 }

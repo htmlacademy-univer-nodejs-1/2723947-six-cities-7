@@ -97,19 +97,21 @@ export class DefaultOfferService implements OfferService {
     return true;
   }
 
-  public async updateById(id: string, dto: UpdateOfferDto, authorId: string): Promise<OfferView | null> {
-    if (!await this.checkOwner(id, authorId)) {
+  public async updateById(id: string, dto: UpdateOfferDto, authorId?: string, viewerId = authorId): Promise<OfferView | null> {
+    if (authorId && !await this.checkOwner(id, authorId)) {
       return null;
     }
-    const updated = await this.model.findOneAndUpdate({_id: id, author: authorId}, {$set: editableData(dto)}, {new: true}).exec();
-    return updated ? this.findById(id, authorId) : null;
+    const filter = authorId ? {_id: id, author: authorId} : {_id: id};
+    const updated = await this.model.findOneAndUpdate(filter, {$set: editableData(dto)}, {new: true}).exec();
+    return updated ? this.findById(id, viewerId) : null;
   }
 
-  public async deleteById(id: string, authorId: string): Promise<boolean> {
-    if (!await this.checkOwner(id, authorId)) {
+  public async deleteById(id: string, authorId?: string): Promise<boolean> {
+    if (authorId && !await this.checkOwner(id, authorId)) {
       return false;
     }
-    const result = await this.model.deleteOne({_id: id, author: authorId}).exec();
+    const filter = authorId ? {_id: id, author: authorId} : {_id: id};
+    const result = await this.model.deleteOne(filter).exec();
     if (!result.deletedCount) {
       return false;
     }

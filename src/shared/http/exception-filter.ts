@@ -59,6 +59,6 @@ export class ExceptionFilter {
     if (status === StatusCodes.UNAUTHORIZED) {
       response.set('WWW-Authenticate', 'Bearer');
     }
-    response.status(status).json({message: failure?.message ?? 'Внутренняя ошибка сервера'});
+    response.status(status).json({message: failure?.message ?? 'Внутренняя ошибка сервера', details: failure?.details});
   };
 }

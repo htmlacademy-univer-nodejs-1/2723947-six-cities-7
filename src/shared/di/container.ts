@@ -25,6 +25,7 @@ import {ConfigService} from '../config/config-service.js';
 import {Logger} from '../logger/logger.interface.js';
 import {PinoLogger} from '../logger/pino-logger.js';
 import {Component} from './component.js';
+import {CommentController} from '../../modules/comment/comment.controller.js';
 import {UserController} from '../../modules/user/user.controller.js';
 import {OfferController} from '../../modules/offer/offer.controller.js';
 import {FavoriteController} from '../../modules/favorite/favorite.controller.js';
@@ -56,5 +57,6 @@ container.bind<ImportOffers>(Component.ImportOffers).to(ImportOffers).inSingleto
 container.bind<UserController>(Component.UserController).to(UserController).inSingletonScope();
 container.bind<OfferController>(Component.OfferController).to(OfferController).inSingletonScope();
 container.bind<FavoriteController>(Component.FavoriteController).to(FavoriteController).inSingletonScope();
+container.bind<CommentController>(Component.CommentController).to(CommentController).inSingletonScope();
 container.bind<RequestAuth>(Component.RequestAuth).to(RequestAuth).inSingletonScope();
 container.bind<ExceptionFilter>(Component.ExceptionFilter).to(ExceptionFilter).inSingletonScope();

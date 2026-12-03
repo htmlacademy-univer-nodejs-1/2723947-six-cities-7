@@ -11,7 +11,8 @@ export abstract class Controller implements ControllerInterface {
   constructor(public readonly basePath: string) {}
 
   protected addRoute({method, path, handler, middleware = []}: Route): void {
-    this.router[method](path, ...middleware, asyncHandler(handler.bind(this)));
+    const handlers = middleware.map((item) => asyncHandler(item.execute.bind(item)));
+    this.router[method](path, ...handlers, asyncHandler(handler.bind(this)));
   }
 
   protected ok(response: Response, data: unknown): void {

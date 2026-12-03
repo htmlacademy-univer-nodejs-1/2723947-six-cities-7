@@ -79,12 +79,20 @@ test('Express implements the offer, favorite and user routes against MongoDB', {
     assert.ok(port > 0 && port !== 65535);
 
     const base = `http://${loopback}:${port}`;
-    async function request(path, status, {method = 'GET', token, data, form} = {}) {
+    let guestCookie;
+    async function request(path, status, {method = 'GET', token, data, form, anonymousSession = false} = {}) {
       const headers = token ? {Authorization: `Bearer ${token}`} : {};
+      if (anonymousSession && guestCookie) {
+        headers.Cookie = guestCookie;
+      }
       if (data !== undefined) {
         headers['Content-Type'] = 'application/json';
       }
       const response = await fetch(base + path, {method, headers, body: form ?? (data === undefined ? undefined : JSON.stringify(data))});
+      const cookie = response.headers.get('Set-Cookie');
+      if (anonymousSession && cookie) {
+        guestCookie = cookie.split(';')[0];
+      }
       assert.equal(response.status, status, `${method} ${path}`);
       if (status === 401) {
         assert.equal(response.headers.get('WWW-Authenticate'), 'Bearer');
@@ -119,15 +127,23 @@ test('Express implements the offer, favorite and user routes against MongoDB', {
     const login = (address, status = 200, password = 'test1234') =>
       request('/users/login', status, {method: 'POST', data: {email: address, password}});
     await login(email, 401, 'incorrect');
+    const loginValidation = await login(email, 400, 'short');
+    assert.ok(loginValidation.details.some(({field}) => field === 'password'));
+    const invalidRegistration = registration('invalid@example.com');
+    invalidRegistration.set('name', '');
+    await request('/users', 400, {method: 'POST', form: invalidRegistration});
+    const invalidAvatar = registration('invalid-photo@example.com');
+    invalidAvatar.set('avatar', new Blob(['not a picture'], {type: 'image/png'}), 'fake.png');
+    await request('/users', 415, {method: 'POST', form: invalidAvatar});
     const {token} = await login(email);
     const {token: guestToken} = await login(guest.email);
     assert.equal((await request('/users/login', 200, {token})).id, host.id);
-    await request('/users', 403, {method: 'POST', token, form: registration('extra@example.com')});
+    await request('/users', 201, {method: 'POST', token, form: registration('extra@example.com')});
     await request('/offers', 401, {token: 'invalid'});
-    await request('/offers/favorites', 401);
+    assert.deepEqual(await request('/offers/favorites', 200), []);
     assert.deepEqual(await request('/offers', 200), []);
 
-    const offer = await request('/offers', 201, {method: 'POST', token, data: {
+    const offerData = {
       title: 'Sunny apartment near the Louvre',
       description: 'Bright apartment with a kitchen and a quiet bedroom.',
       publicationDate: '2026-10-01T12:00:00.000Z',
@@ -141,9 +157,14 @@ test('Express implements the offer, favorite and user routes against MongoDB', {
       price: 1000,
       amenities: ['Washer'],
       coordinates: {latitude: 48.85, longitude: 2.35},
-      authorId: guest.id,
-      rating: 5,
+    };
+    const invalidOffer = await request('/offers', 400, {method: 'POST', data: {
+      ...offerData, images: offerData.images.slice(1), bedrooms: 9, authorId: guest.id,
     }});
+    for (const field of ['images', 'bedrooms', 'authorId']) {
+      assert.ok(invalidOffer.details.some((error) => error.field === field));
+    }
+    const offer = await request('/offers', 201, {method: 'POST', token, data: offerData});
     assert.equal(offer.author.id, host.id);
     assert.equal(offer.rating, 1);
     assert.equal(offer._id, undefined);
@@ -152,18 +173,53 @@ test('Express implements the offer, favorite and user routes against MongoDB', {
     assert.deepEqual(await request(path, 200), offer);
     assert.equal((await request('/offers?limit=1', 200))[0].author, undefined);
     assert.equal((await request('/offers/premium?city=Paris', 200))[0].id, offer.id);
+    await request('/offers?limit=0', 400);
+    await request('/offers/premium?city=London', 400);
     await request('/offers/invalid-id', 400);
+    await request('/offers/invalid-id', 400, {method: 'PATCH', data: {price: 1100}});
+    await request('/offers/invalid-id', 400, {method: 'DELETE'});
+    await request('/offers/invalid-id/favorite', 400, {method: 'PUT'});
+    await request('/offers/invalid-id/favorite', 400, {method: 'DELETE'});
+    await request('/offers/invalid-id/comments', 400);
+    await request('/offers/invalid-id/comments', 400, {method: 'POST', data: {text: 'Valid text', rating: 4}});
     await request('/offers/000000000000000000000000', 404);
-    await request(path, 403, {method: 'PATCH', token: guestToken, data: {price: 2000}});
-    assert.equal((await request(path, 200, {method: 'PATCH', token, data: {price: 1100}})).price, 1100);
+    await request(path, 400, {method: 'PATCH', data: {}});
+    await request(path, 400, {method: 'PATCH', data: {price: null}});
+    const incompleteCoordinates = await request(path, 400, {method: 'PATCH', data: {coordinates: {latitude: 48}}});
+    assert.ok(incompleteCoordinates.details.some(({field}) => field === 'coordinates.longitude'));
+    assert.equal((await request(path, 200, {method: 'PATCH', data: {price: 1100}})).price, 1100);
 
     assert.equal((await request(`${path}/favorite`, 200, {method: 'PUT', token: guestToken})).isFavorite, true);
     assert.equal((await request('/offers/favorites', 200, {token: guestToken}))[0].id, offer.id);
     assert.equal((await request(path, 200, {token})).isFavorite, false);
     assert.equal((await request(`${path}/favorite`, 200, {method: 'DELETE', token: guestToken})).isFavorite, false);
-    await request(`${path}/comments`, 404);
-    await request(path, 403, {method: 'DELETE', token: guestToken});
-    assert.equal(await request(path, 204, {method: 'DELETE', token}), '');
+    const commentsPath = `${path}/comments`;
+    assert.deepEqual(await request(commentsPath, 200), []);
+    await request(commentsPath, 400, {method: 'POST', data: {text: 'Bad', rating: 4.5}});
+    assert.deepEqual(await request(commentsPath, 200), []);
+    const comment = await request(commentsPath, 201, {
+      method: 'POST', data: {text: 'A useful review', rating: 4}, anonymousSession: true,
+    });
+    assert.ok(guestCookie);
+    assert.deepEqual(Object.keys(comment).sort(), ['author', 'id', 'publicationDate', 'rating', 'text']);
+    assert.equal(comment.author.name, 'Гость');
+    assert.equal(comment.author.passwordHash, undefined);
+    assert.equal((await request(commentsPath, 200))[0].id, comment.id);
+    assert.equal((await request(path, 200)).commentsCount, 1);
+    assert.equal((await request(path, 200)).rating, 4);
+    await request(commentsPath, 404, {method: 'PATCH', data: {text: 'No route'}});
+    await request(commentsPath, 404, {method: 'DELETE'});
+
+    const guestOffer = await request('/offers', 201, {method: 'POST', data: offerData, anonymousSession: true});
+    assert.equal(guestOffer.author.id, comment.author.id);
+    assert.equal((await request(`${path}/favorite`, 200, {method: 'PUT', anonymousSession: true})).isFavorite, true);
+    assert.deepEqual(await request('/offers/favorites', 200), []);
+    assert.equal((await request('/offers/favorites', 200, {anonymousSession: true}))[0].id, offer.id);
+    assert.equal((await request(`${path}/favorite`, 200, {method: 'DELETE', anonymousSession: true})).isFavorite, false);
+
+    assert.equal(await request(path, 204, {method: 'DELETE'}), '');
+    await request(commentsPath, 404);
+    assert.equal(await request('/users/login', 204, {method: 'DELETE'}), '');
     assert.equal(await request('/users/login', 204, {method: 'DELETE', token}), '');
     await request('/users/login', 401, {token});
 

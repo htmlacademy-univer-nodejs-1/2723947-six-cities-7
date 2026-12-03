@@ -25,6 +25,7 @@ export class Application {
     @inject(Component.Database) private readonly database: Database,
     @inject(Component.UserController) private readonly users: ControllerInterface,
     @inject(Component.FavoriteController) private readonly favorites: ControllerInterface,
+    @inject(Component.CommentController) private readonly comments: ControllerInterface,
     @inject(Component.OfferController) private readonly offers: ControllerInterface,
     @inject(Component.ExceptionFilter) private readonly exceptions: ExceptionFilter,
   ) {}
@@ -40,7 +41,7 @@ export class Application {
 
   public async init(): Promise<void> {
     this.registerMiddleware();
-    for (const controller of [this.users, this.favorites, this.offers]) {
+    for (const controller of [this.users, this.favorites, this.comments, this.offers]) {
       this.app.use(controller.basePath, controller.router);
     }
     this.app.use((_request, _response, next) => next(new HttpError(StatusCodes.NOT_FOUND, 'Маршрут не найден')));
